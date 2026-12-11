@@ -1,0 +1,1714 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HarmonyOS 运行时换字体能力差异：ByteKMP vs CPF 公版</title>
+  <style>
+    :root, [data-theme="light"] {
+      color-scheme: light;
+      --background: #f5f7fa;
+      --card: #ffffff;
+      --content: #f0f4f8;
+      --border: #d5dfe8;
+      --card-border: #e3eaf0;
+      --foreground: #142634;
+      --muted-foreground: #526777;
+      --code-foreground: #1b3a4b;
+      --primary: #0f62fe;
+      --primary-foreground: #ffffff;
+      --success: #16794c;
+      --warning: #b45309;
+      --error: #c81e1e;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        color-scheme: dark;
+        --background: #0d1117;
+        --card: #161b22;
+        --content: #0f141b;
+        --border: #30363d;
+        --card-border: #262c34;
+        --foreground: #e6edf3;
+        --muted-foreground: #8b949e;
+        --code-foreground: #c9d1d9;
+        --primary: #4793ff;
+        --primary-foreground: #0d1117;
+        --success: #3fb950;
+        --warning: #d29922;
+        --error: #f85149;
+      }
+    }
+
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --background: #0d1117;
+      --card: #161b22;
+      --content: #0f141b;
+      --border: #30363d;
+      --card-border: #262c34;
+      --foreground: #e6edf3;
+      --muted-foreground: #8b949e;
+      --code-foreground: #c9d1d9;
+      --primary: #4793ff;
+      --primary-foreground: #0d1117;
+      --success: #3fb950;
+      --warning: #d29922;
+      --error: #f85149;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      font: 14px/1.55 system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    h1, h2, h3, p, ul, pre { margin: 0; }
+    button, select, input { font: inherit; }
+    code, pre, .font-mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    svg { display: block; }
+    th, td { border: 0; }
+
+    /* Layout & Sizing */
+    .max-w-6xl { max-width: 72rem; }
+    .max-w-3xl { max-width: 48rem; }
+    .mx-auto { margin-left: auto; margin-right: auto; }
+    .min-w-0 { min-width: 0; }
+    .min-w-\[760px\] { min-width: 760px; }
+    .min-w-\[780px\] { min-width: 780px; }
+    .w-full { width: 100%; }
+    .w-2\.5 { width: 0.625rem; }
+    .h-2\.5 { height: 0.625rem; }
+    .h-auto { height: auto; }
+    .w-\[11\%\] { width: 11%; }
+    .w-\[19\%\] { width: 19%; }
+    .w-\[22\%\] { width: 22%; }
+    .w-\[24\%\] { width: 24%; }
+    .shrink-0 { flex-shrink: 0; }
+    .flex-1 { flex: 1 1 0%; }
+    .overflow-hidden { overflow: hidden; }
+    .overflow-x-auto { overflow-x: auto; }
+    .hidden { display: none !important; }
+
+    /* Flex & Grid */
+    .flex { display: flex; }
+    .inline-flex { display: inline-flex; }
+    .inline-block { display: inline-block; }
+    .flex-col { flex-direction: column; }
+    .flex-wrap { flex-wrap: wrap; }
+    .items-center { align-items: center; }
+    .items-start { align-items: flex-start; }
+    .justify-between { justify-content: space-between; }
+    .grid { display: grid; }
+    .grid-cols-1 { grid-template-columns: repeat(1, minmax(0, 1fr)); }
+    .gap-1 { gap: 0.25rem; }
+    .gap-1\.5 { gap: 0.375rem; }
+    .gap-2 { gap: 0.5rem; }
+    .gap-2\.5 { gap: 0.625rem; }
+    .gap-3 { gap: 0.75rem; }
+    .gap-3\.5 { gap: 0.875rem; }
+    .gap-4 { gap: 1rem; }
+
+    /* Spacing */
+    .m-0 { margin: 0; }
+    .p-0 { padding: 0; }
+    .p-3 { padding: 0.75rem; }
+    .p-3\.5 { padding: 0.875rem; }
+    .p-4 { padding: 1rem; }
+    .px-1 { padding-left: 0.25rem; padding-right: 0.25rem; }
+    .px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
+    .px-2\.5 { padding-left: 0.625rem; padding-right: 0.625rem; }
+    .px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
+    .px-3\.5 { padding-left: 0.875rem; padding-right: 0.875rem; }
+    .px-4 { padding-left: 1rem; padding-right: 1rem; }
+    .py-0\.5 { padding-top: 0.125rem; padding-bottom: 0.125rem; }
+    .py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+    .py-1\.5 { padding-top: 0.375rem; padding-bottom: 0.375rem; }
+    .py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+    .py-2\.5 { padding-top: 0.625rem; padding-bottom: 0.625rem; }
+    .py-3 { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+    .py-5 { padding-top: 1.25rem; padding-bottom: 1.25rem; }
+    .pt-1 { padding-top: 0.25rem; }
+    .pb-1 { padding-bottom: 0.25rem; }
+    .pb-3 { padding-bottom: 0.75rem; }
+    .pb-4 { padding-bottom: 1rem; }
+    .pl-3 { padding-left: 0.75rem; }
+    .pl-4 { padding-left: 1rem; }
+    .pr-3 { padding-right: 0.75rem; }
+    .mr-1 { margin-right: 0.25rem; }
+    .mt-0\.5 { margin-top: 0.125rem; }
+
+    .space-y-1 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.25rem; }
+    .space-y-1\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.375rem; }
+    .space-y-2 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.5rem; }
+    .space-y-2\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.625rem; }
+    .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
+    .space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; }
+    .space-y-5 > :not([hidden]) ~ :not([hidden]) { margin-top: 1.25rem; }
+
+    /* Borders & Radius */
+    .border { border: 1px solid var(--border); }
+    .border-b { border-bottom: 1px solid var(--border); }
+    .border-t { border-top: 1px solid var(--border); }
+    .border-l-2 { border-left: 2px solid var(--border); }
+    .border-\[var\(--border\)\] { border-color: var(--border); }
+    .border-collapse { border-collapse: collapse; }
+    .divide-y > :not([hidden]) ~ :not([hidden]) { border-top: 1px solid var(--card-border); }
+    .divide-\[var\(--card-border\)\] > :not([hidden]) ~ :not([hidden]) { border-color: var(--card-border); }
+    .rounded { border-radius: 0.25rem; }
+    .rounded-md { border-radius: 0.375rem; }
+    .rounded-lg { border-radius: 0.5rem; }
+    .rounded-xl { border-radius: 0.75rem; }
+    .rounded-full { border-radius: 9999px; }
+
+    /* Typography */
+    .text-xs { font-size: 0.75rem; line-height: 1rem; }
+    .text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+    .text-base { font-size: 1rem; line-height: 1.5rem; }
+    .text-lg { font-size: 1.125rem; line-height: 1.75rem; }
+    .text-xl { font-size: 1.25rem; line-height: 1.75rem; }
+    .font-medium { font-weight: 500; }
+    .font-semibold { font-weight: 600; }
+    .font-bold { font-weight: 700; }
+    .tracking-tight { letter-spacing: -0.025em; }
+    .leading-relaxed { line-height: 1.625; }
+    .text-left { text-align: left; }
+    .text-right { text-align: right; }
+    .whitespace-nowrap { white-space: nowrap; }
+    .antialiased { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+    .list-disc { list-style-type: disc; }
+    .align-top { vertical-align: top; }
+
+    /* Semantic Colors */
+    .bg-\[var\(--background\)\] { background-color: var(--background); }
+    .bg-\[var\(--card\)\] { background-color: var(--card); }
+    .bg-\[var\(--content\)\] { background-color: var(--content); }
+    .text-\[var\(--foreground\)\] { color: var(--foreground); }
+    .text-\[var\(--muted-foreground\)\] { color: var(--muted-foreground); }
+    .text-\[var\(--code-foreground\)\] { color: var(--code-foreground); }
+    .text-\[var\(--primary\)\] { color: var(--primary); }
+    .text-\[var\(--success\)\] { color: var(--success); }
+    .text-\[var\(--warning\)\] { color: var(--warning); }
+    .text-\[var\(--error\)\] { color: var(--error); }
+    .accent-\[var\(--primary\)\] { accent-color: var(--primary); }
+
+    /* Interactive */
+    .cursor-pointer { cursor: pointer; }
+    .transition-colors { transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease; }
+    .focus\:outline-none:focus { outline: 2px solid color-mix(in srgb, var(--primary) 40%, transparent); outline-offset: 1px; }
+
+    /* Component Surfaces & Badges */
+    .surface-tint-error {
+      background-color: color-mix(in srgb, var(--error) 12%, transparent);
+      border-color: color-mix(in srgb, var(--error) 35%, transparent);
+    }
+    .surface-tint-warning {
+      background-color: color-mix(in srgb, var(--warning) 13%, transparent);
+      border-color: color-mix(in srgb, var(--warning) 35%, transparent);
+    }
+    .surface-tint-success {
+      background-color: color-mix(in srgb, var(--success) 12%, transparent);
+      border-color: color-mix(in srgb, var(--success) 35%, transparent);
+    }
+    .surface-tint-primary {
+      background-color: color-mix(in srgb, var(--primary) 12%, transparent);
+      border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+    }
+    .badge-ok {
+      background-color: color-mix(in srgb, var(--success) 15%, transparent);
+      color: var(--success);
+      border: 1px solid color-mix(in srgb, var(--success) 35%, transparent);
+    }
+    .badge-warn {
+      background-color: color-mix(in srgb, var(--warning) 16%, transparent);
+      color: var(--warning);
+      border: 1px solid color-mix(in srgb, var(--warning) 38%, transparent);
+    }
+    .badge-err {
+      background-color: color-mix(in srgb, var(--error) 15%, transparent);
+      color: var(--error);
+      border: 1px solid color-mix(in srgb, var(--error) 36%, transparent);
+    }
+    .badge-info {
+      background-color: color-mix(in srgb, var(--primary) 14%, transparent);
+      color: var(--primary);
+      border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+    }
+    .tab-btn, .filter-btn, .ev-btn, .theme-toggle {
+      appearance: none;
+    }
+    .tab-btn-active {
+      background-color: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .tab-btn-idle {
+      background-color: var(--card);
+      color: var(--muted-foreground);
+      border-color: var(--border);
+    }
+    .tab-btn-idle:hover {
+      color: var(--foreground);
+      border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+    }
+    .tab-panel { display: block; }
+    .code-block {
+      background-color: var(--content);
+      color: var(--code-foreground);
+      border: 1px solid var(--border);
+    }
+    .row-hover:hover {
+      background-color: color-mix(in srgb, var(--primary) 5%, transparent);
+    }
+
+    /* Responsive Breakpoints */
+    @media (min-width: 640px) {
+      .sm\:px-6 { padding-left: 1.5rem; padding-right: 1.5rem; }
+      .sm\:p-5 { padding: 1.25rem; }
+      .sm\:p-6 { padding: 1.5rem; }
+      .sm\:text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+      .sm\:text-base { font-size: 1rem; line-height: 1.5rem; }
+      .sm\:text-2xl { font-size: 1.5rem; line-height: 2rem; }
+      .sm\:flex-row { flex-direction: row; }
+      .sm\:items-center { align-items: center; }
+      .sm\:justify-between { justify-content: space-between; }
+      .sm\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .sm\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+
+    @media (min-width: 768px) {
+      .md\:flex-row { flex-direction: row; }
+      .md\:items-end { align-items: flex-end; }
+      .md\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (min-width: 1024px) {
+      .lg\:flex-row { flex-direction: row; }
+      .lg\:items-start { align-items: flex-start; }
+      .lg\:justify-between { justify-content: space-between; }
+      .lg\:w-80 { width: 20rem; }
+      .lg\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .lg\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .lg\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .lg\:grid-cols-12 { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+      .lg\:col-span-5 { grid-column: span 5 / span 5; }
+      .lg\:col-span-7 { grid-column: span 7 / span 7; }
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-6xl mx-auto px-3 sm:px-6 py-5 space-y-5 min-w-0">
+
+    <!-- Header & Executive Verdict -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-6 space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+        <div class="space-y-2 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="badge-err text-xs font-semibold px-2.5 py-0.5 rounded-full">结论：规格不一致</span>
+            <span class="badge-info text-xs font-medium px-2.5 py-0.5 rounded-full">HarmonyOS 运行时主题字体切换</span>
+            <button type="button" id="theme-toggle" class="theme-toggle tab-btn-idle text-xs font-medium px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer">
+              切换深/浅色
+            </button>
+          </div>
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-[var(--foreground)]">
+            运行时换字体能力差异分析：ByteKMP vs CPF 公版
+          </h1>
+          <p class="text-sm text-[var(--muted-foreground)] leading-relaxed max-w-3xl">
+            核对当前源码基线确认：CPF 公版仅具备「字号缩放 / 字重加粗 / 语言热切换」及「FusionRenderer 底层全局 FontCollection」，<strong class="text-[var(--foreground)]">尚未打通系统主题字体（<code class="font-mono text-xs px-1 py-0.5 rounded bg-[var(--content)] border border-[var(--border)]">Configuration.fontId</code>）运行时热切换全链路</strong>，且 FusionRenderer 与 Skia 两个渲染后端存在本质架构差异。
+          </p>
+        </div>
+
+        <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 text-xs space-y-1.5 shrink-0 lg:w-80">
+          <div class="font-semibold text-[var(--foreground)]">核对代码基线</div>
+          <div class="flex justify-between gap-2 text-[var(--muted-foreground)]">
+            <span>ByteKMP Core</span>
+            <span class="font-mono text-[var(--code-foreground)]">dev/v1.9.3 (39afc42)</span>
+          </div>
+          <div class="flex justify-between gap-2 text-[var(--muted-foreground)]">
+            <span>ByteKMP Harko</span>
+            <span class="font-mono text-[var(--code-foreground)]">harko-ohos 0.4.4.5</span>
+          </div>
+          <div class="flex justify-between gap-2 text-[var(--muted-foreground)]">
+            <span>CPF Core</span>
+            <span class="font-mono text-[var(--code-foreground)]">develop-1.12.2-OH (4ef4c94)</span>
+          </div>
+          <div class="flex justify-between gap-2 text-[var(--muted-foreground)]">
+            <span>CPF 渲染后端</span>
+            <span class="font-mono text-[var(--code-foreground)]">fusion f27f759 / skia 4c61b24</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 KPI Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+        <div class="rounded-lg border p-3.5 surface-tint-error space-y-1">
+          <div class="text-xs font-medium text-[var(--muted-foreground)]">8 项能力规格对照</div>
+          <div class="text-lg font-bold text-[var(--error)]">6 项存在差距</div>
+          <div class="text-xs text-[var(--muted-foreground)]">仅 1 项完全一致（自定义字体隔离），1 项仅 Fusion 底层一致</div>
+        </div>
+        <div class="rounded-lg border p-3.5 surface-tint-warning space-y-1">
+          <div class="text-xs font-medium text-[var(--muted-foreground)]">CPF · FusionRenderer</div>
+          <div class="text-lg font-bold text-[var(--warning)]">上层断链 + 映射偏差</div>
+          <div class="text-xs text-[var(--muted-foreground)]">底层已有全局 OH_Drawing 字体池，但缺 fontId 感知、热刷新与默认族规范化</div>
+        </div>
+        <div class="rounded-lg border p-3.5 surface-tint-error space-y-1">
+          <div class="text-xs font-medium text-[var(--muted-foreground)]">CPF · Skia 自渲染</div>
+          <div class="text-lg font-bold text-[var(--error)]">冷/热均不支持</div>
+          <div class="text-xs text-[var(--muted-foreground)]">SkFontMgr_New_OHOS 仅读静态 fontconfig.json，架构级缺主题字体加载</div>
+        </div>
+        <div class="rounded-lg border p-3.5 surface-tint-primary space-y-1">
+          <div class="text-xs font-medium text-[var(--muted-foreground)]">对外 API 规格差距</div>
+          <div class="text-lg font-bold text-[var(--primary)]">缺 systemFontId</div>
+          <div class="text-xs text-[var(--muted-foreground)]">ByteKMP 公开 @Composable systemFontId 供业务刷新自定义缓存，公版缺失</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Primary Tab Navigation -->
+    <nav class="flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1" role="tablist" aria-label="视图切换">
+      <button type="button" data-tab="matrix" class="tab-btn tab-btn-active text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border transition-colors cursor-pointer">
+        1. 能力规格矩阵 (8 项)
+      </button>
+      <button type="button" data-tab="pipeline" class="tab-btn tab-btn-idle text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border transition-colors cursor-pointer">
+        2. 交互式链路模拟器 &amp; 断点图
+      </button>
+      <button type="button" data-tab="evidence" class="tab-btn tab-btn-idle text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border transition-colors cursor-pointer">
+        3. 源码级证据 &amp; 误区澄清
+      </button>
+      <button type="button" data-tab="plan" class="tab-btn tab-btn-idle text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border transition-colors cursor-pointer">
+        4. 对齐决策与改造估算器
+      </button>
+    </nav>
+
+    <!-- ==================== TAB 1: MATRIX ==================== -->
+    <section id="panel-matrix" class="tab-panel space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 class="text-base font-semibold text-[var(--foreground)]">ByteKMP vs CPF 公版（双后端）能力规格全量对比</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">点击任意一行可展开源码定位与详细技术说明</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" data-filter="all" class="filter-btn tab-btn-active text-xs px-2.5 py-1.5 rounded-md border cursor-pointer">全部 (8)</button>
+            <button type="button" data-filter="gap" class="filter-btn tab-btn-idle text-xs px-2.5 py-1.5 rounded-md border cursor-pointer">不一致 (6)</button>
+            <button type="button" data-filter="partial" class="filter-btn tab-btn-idle text-xs px-2.5 py-1.5 rounded-md border cursor-pointer">部分一致 (1)</button>
+            <button type="button" data-filter="same" class="filter-btn tab-btn-idle text-xs px-2.5 py-1.5 rounded-md border cursor-pointer">完全一致 (1)</button>
+          </div>
+        </div>
+
+        <!-- Desktop Table / Mobile Cards rendered by JS -->
+        <div id="matrix-container" class="w-full overflow-x-auto"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: PIPELINE SIMULATOR ==================== -->
+    <section id="panel-pipeline" class="tab-panel hidden space-y-4">
+      <!-- Architecture Breakpoint SVG Diagram -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 class="text-base font-semibold text-[var(--foreground)]">系统主题字体热切换全链路与断点总览</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">直观定位 ByteKMP 贯通路径与 CPF 双后端的 3 处关键断点</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)]">
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:var(--success)"></span>已打通</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:var(--warning)"></span>非预期回退/局部能力</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:var(--error)"></span>断链 / 缺失</span>
+          </div>
+        </div>
+
+        <div class="w-full overflow-x-auto pb-1">
+          <svg viewBox="0 0 980 340" class="w-full min-w-[780px] h-auto" role="img" aria-label="ByteKMP 与 CPF 双后端运行时换字体架构断点图">
+            <defs>
+              <marker id="arrow-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--success)" />
+              </marker>
+              <marker id="arrow-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--error)" />
+              </marker>
+              <marker id="arrow-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--warning)" />
+              </marker>
+            </defs>
+
+            <!-- Column stage headers -->
+            <text x="115" y="22" text-anchor="middle" font-size="12" font-weight="600" fill="var(--muted-foreground)">① ArkTS 配置层</text>
+            <text x="315" y="22" text-anchor="middle" font-size="12" font-weight="600" fill="var(--muted-foreground)">② Kotlin 变更判定</text>
+            <text x="520" y="22" text-anchor="middle" font-size="12" font-weight="600" fill="var(--muted-foreground)">③ Resolver &amp; 缓存</text>
+            <text x="720" y="22" text-anchor="middle" font-size="12" font-weight="600" fill="var(--muted-foreground)">④ ui-text 字体族映射</text>
+            <text x="895" y="22" text-anchor="middle" font-size="12" font-weight="600" fill="var(--muted-foreground)">⑤ 底层字体引擎</text>
+
+            <!-- LANE 1: ByteKMP -->
+            <rect x="8" y="36" width="964" height="86" rx="10" fill="color-mix(in srgb, var(--success) 6%, transparent)" stroke="color-mix(in srgb, var(--success) 25%, transparent)" />
+            <text x="20" y="56" font-size="12" font-weight="700" fill="var(--success)">ByteKMP（Harko / OH_Drawing）— 全链路贯通</text>
+
+            <rect x="24" y="66" width="180" height="44" rx="7" fill="var(--card)" stroke="var(--success)" stroke-width="1.3" />
+            <text x="114" y="85" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">ComposeView.ts</text>
+            <text x="114" y="102" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">上报 config.fontId</text>
+
+            <line x1="204" y1="88" x2="225" y2="88" stroke="var(--success)" stroke-width="1.8" marker-end="url(#arrow-ok)" />
+
+            <rect x="228" y="66" width="176" height="44" rx="7" fill="var(--card)" stroke="var(--success)" stroke-width="1.3" />
+            <text x="316" y="85" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">systemFontIdFlow</text>
+            <text x="316" y="102" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">systemFontId != it</text>
+
+            <line x1="404" y1="88" x2="425" y2="88" stroke="var(--success)" stroke-width="1.8" marker-end="url(#arrow-ok)" />
+
+            <rect x="428" y="66" width="184" height="44" rx="7" fill="var(--card)" stroke="var(--success)" stroke-width="1.3" />
+            <text x="520" y="85" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">刷新全层 Resolver</text>
+            <text x="520" y="102" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">主层+弹窗 + requestDraw</text>
+
+            <line x1="612" y1="88" x2="633" y2="88" stroke="var(--success)" stroke-width="1.8" marker-end="url(#arrow-ok)" />
+
+            <rect x="636" y="66" width="168" height="44" rx="7" fill="var(--card)" stroke="var(--success)" stroke-width="1.3" />
+            <text x="720" y="85" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">Default → null/""</text>
+            <text x="720" y="102" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">不设固定 familyName</text>
+
+            <line x1="804" y1="88" x2="825" y2="88" stroke="var(--success)" stroke-width="1.8" marker-end="url(#arrow-ok)" />
+
+            <rect x="828" y="66" width="132" height="44" rx="7" fill="var(--card)" stroke="var(--success)" stroke-width="1.3" />
+            <text x="894" y="85" text-anchor="middle" font-size="12" font-weight="600" fill="var(--success)">全局 FontCollection</text>
+            <text x="894" y="102" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">✅ 命中新主题字体</text>
+
+            <!-- LANE 2: CPF FusionRenderer -->
+            <rect x="8" y="136" width="964" height="90" rx="10" fill="color-mix(in srgb, var(--warning) 6%, transparent)" stroke="color-mix(in srgb, var(--warning) 28%, transparent)" />
+            <text x="20" y="156" font-size="12" font-weight="700" fill="var(--warning)">CPF 公版 · FusionRenderer（OHRender / OH_Drawing）— 底层具备，上层 ①② 断链 + ④ 映射偏差</text>
+
+            <rect x="24" y="168" width="180" height="46" rx="7" fill="var(--card)" stroke="var(--error)" stroke-width="1.5" stroke-dasharray="4 2" />
+            <text x="114" y="187" text-anchor="middle" font-size="12" font-weight="600" fill="var(--error)">断点① DensityManager</text>
+            <text x="114" y="204" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">未读/未传 config.fontId</text>
+
+            <line x1="204" y1="191" x2="225" y2="191" stroke="var(--error)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-err)" />
+
+            <rect x="228" y="168" width="176" height="46" rx="7" fill="var(--card)" stroke="var(--error)" stroke-width="1.5" stroke-dasharray="4 2" />
+            <text x="316" y="187" text-anchor="middle" font-size="12" font-weight="600" fill="var(--error)">断点② Container判定</text>
+            <text x="316" y="204" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">5 项条件全 false → 跳过</text>
+
+            <line x1="404" y1="191" x2="425" y2="191" stroke="var(--error)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-err)" />
+
+            <rect x="428" y="168" width="184" height="46" rx="7" fill="var(--card)" stroke="var(--error)" stroke-width="1.5" />
+            <text x="520" y="187" text-anchor="middle" font-size="12" font-weight="600" fill="var(--error)">Resolver 未重建</text>
+            <text x="520" y="204" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">命中旧 Intrinsics/排版缓存</text>
+
+            <line x1="612" y1="191" x2="633" y2="191" stroke="var(--warning)" stroke-width="1.8" marker-end="url(#arrow-warn)" />
+
+            <rect x="636" y="168" width="168" height="46" rx="7" fill="var(--card)" stroke="var(--warning)" stroke-width="1.4" />
+            <text x="720" y="187" text-anchor="middle" font-size="12" font-weight="600" fill="var(--warning)">Default→HarmonyOS</text>
+            <text x="720" y="204" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">拼 #wght= 伪别名注册失败</text>
+
+            <line x1="804" y1="191" x2="825" y2="191" stroke="var(--success)" stroke-width="1.8" marker-end="url(#arrow-ok)" />
+
+            <rect x="828" y="168" width="132" height="46" rx="7" fill="var(--card)" stroke="var(--success)" stroke-width="1.3" />
+            <text x="894" y="187" text-anchor="middle" font-size="12" font-weight="600" fill="var(--success)">全局 FontCollection</text>
+            <text x="894" y="204" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">⚠️ 仅新文本可跟随</text>
+
+            <!-- LANE 3: CPF Skia -->
+            <rect x="8" y="240" width="964" height="90" rx="10" fill="color-mix(in srgb, var(--error) 6%, transparent)" stroke="color-mix(in srgb, var(--error) 28%, transparent)" />
+            <text x="20" y="260" font-size="12" font-weight="700" fill="var(--error)">CPF 公版 · Skia 自渲染（libskia.a）— 上层 ①② 断链 + 底层 ③ 架构级不支持主题字体</text>
+
+            <rect x="24" y="272" width="180" height="46" rx="7" fill="var(--card)" stroke="var(--error)" stroke-width="1.5" stroke-dasharray="4 2" />
+            <text x="114" y="291" text-anchor="middle" font-size="12" font-weight="600" fill="var(--error)">断点① DensityManager</text>
+            <text x="114" y="308" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">未读/未传 config.fontId</text>
+
+            <line x1="204" y1="295" x2="225" y2="295" stroke="var(--error)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-err)" />
+
+            <rect x="228" y="272" width="176" height="46" rx="7" fill="var(--card)" stroke="var(--error)" stroke-width="1.5" stroke-dasharray="4 2" />
+            <text x="316" y="291" text-anchor="middle" font-size="12" font-weight="600" fill="var(--error)">断点② Container判定</text>
+            <text x="316" y="308" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">不 bump textLayoutEpoch</text>
+
+            <line x1="404" y1="295" x2="425" y2="295" stroke="var(--error)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-err)" />
+
+            <rect x="428" y="272" width="184" height="46" rx="7" fill="var(--card)" stroke="var(--error)" stroke-width="1.5" />
+            <text x="520" y="291" text-anchor="middle" font-size="12" font-weight="600" fill="var(--error)">Resolver 未重建</text>
+            <text x="520" y="308" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">ProvideSkiaLocals 未触发</text>
+
+            <line x1="612" y1="295" x2="633" y2="295" stroke="var(--error)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-err)" />
+
+            <rect x="636" y="272" width="168" height="46" rx="7" fill="var(--card)" stroke="var(--error)" stroke-width="1.5" />
+            <text x="720" y="291" text-anchor="middle" font-size="12" font-weight="600" fill="var(--error)">锁定 HarmonyOS</text>
+            <text x="720" y="308" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">注册 wght 变体写死字形</text>
+
+            <line x1="804" y1="295" x2="825" y2="295" stroke="var(--error)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-err)" />
+
+            <rect x="828" y="272" width="132" height="46" rx="7" fill="var(--card)" stroke="var(--error)" stroke-width="1.5" />
+            <text x="894" y="291" text-anchor="middle" font-size="12" font-weight="600" fill="var(--error)">断点③ 静态 FontMgr</text>
+            <text x="894" y="308" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">❌ 仅读 /system/etc</text>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Interactive Scenario Simulator -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-col md:flex-row md:items-end justify-between gap-3 pb-3 border-b border-[var(--border)]">
+          <div>
+            <h2 class="text-base font-semibold text-[var(--foreground)]">场景 × 字体写法 交互式推演器</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">切换用户操作场景与业务代码 FontFamily 写法，实时比对三条实现的每一步执行结果</p>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-2.5">
+            <label class="flex flex-col gap-1 text-xs text-[var(--muted-foreground)]">
+              用户操作场景
+              <select id="sim-scenario" class="bg-[var(--content)] text-[var(--foreground)] border border-[var(--border)] rounded-md px-2.5 py-1.5 text-xs focus:outline-none">
+                <option value="hot_switch">运行时热切换系统主题字体（原页切后台→换字体→切回）</option>
+                <option value="cold_start">冷启动 / 新进页面（系统已提前设好主题字体）</option>
+                <option value="weight_scale">对照组：仅调整系统「字体大小 / 加粗」</option>
+              </select>
+            </label>
+            <label class="flex flex-col gap-1 text-xs text-[var(--muted-foreground)]">
+              Text 的 fontFamily 写法
+              <select id="sim-family" class="bg-[var(--content)] text-[var(--foreground)] border border-[var(--border)] rounded-md px-2.5 py-1.5 text-xs focus:outline-none">
+                <option value="null">fontFamily = null（裸 BasicText / TextStyle.Default）</option>
+                <option value="default">fontFamily = FontFamily.Default（Material2 默认）</option>
+                <option value="sans">fontFamily = FontFamily.SansSerif（Material3 默认）</option>
+                <option value="custom">FontFamily(Font(Res.font.xxx))（自定义 LoadedFont）</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div id="sim-output" class="grid grid-cols-1 lg:grid-cols-3 gap-3.5"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: SOURCE CODE EVIDENCE ==================== -->
+    <section id="panel-evidence" class="tab-panel hidden space-y-4">
+      <!-- Misconception clarification card -->
+      <div class="rounded-xl border p-4 sm:p-5 surface-tint-primary space-y-2">
+        <div class="flex items-center gap-2">
+          <span class="badge-info text-xs font-semibold px-2 py-0.5 rounded-full">关键澄清</span>
+          <h2 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">为什么之前容易得出“CPF 公版已经有实现了”的印象？</h2>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1 text-xs leading-relaxed">
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="font-semibold text-[var(--foreground)]">误区来源 1：混淆了「字号/字重热切换」与「主题字体热切换」</div>
+            <p class="text-[var(--muted-foreground)]">
+              CPF 公版确实已完整实现 <code class="font-mono text-[var(--code-foreground)]">fontSizeScale</code>（大字体）、<code class="font-mono text-[var(--code-foreground)]">fontWeightScale</code>（字体加粗）与 <code class="font-mono text-[var(--code-foreground)]">locale</code> 的运行时刷新，文档 <span class="font-mono text-[var(--code-foreground)]">CMP无障碍用户手册.md:460-461</span> 也标为 ✅；但这套判断逻辑里完全没有纳入 <code class="font-mono text-[var(--code-foreground)]">fontId</code>。
+            </p>
+          </div>
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="font-semibold text-[var(--foreground)]">误区来源 2：FusionRenderer 底层确实接入了系统主题字体池</div>
+            <p class="text-[var(--muted-foreground)]">
+              <span class="font-mono text-[var(--code-foreground)]">fusion-render</span> 的 <span class="font-mono text-[var(--code-foreground)]">FontCollection.h:89</span> 已调用 <code class="font-mono text-[var(--code-foreground)]">OH_Drawing_GetFontCollectionGlobalInstance()</code>，且 <span class="font-mono text-[var(--code-foreground)]">SkFontMgr_ohos.cpp:172</span> 写有“使主题字体生效”的注释。这让新页面在 Fusion 下能显示主题字体，但<strong>老页面热切回前台不刷新，且 Skia 后端完全不走这套代码</strong>。
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Topic selector & side-by-side code comparison -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-3">
+          <button type="button" data-ev="arkts" class="ev-btn tab-btn-active text-xs px-3 py-1.5 rounded-md border cursor-pointer">① ArkTS 配置采集</button>
+          <button type="button" data-ev="refresh" class="ev-btn tab-btn-idle text-xs px-3 py-1.5 rounded-md border cursor-pointer">② Kotlin 热刷新判定</button>
+          <button type="button" data-ev="default_font" class="ev-btn tab-btn-idle text-xs px-3 py-1.5 rounded-md border cursor-pointer">③ DefaultFontFamily 映射陷阱</button>
+          <button type="button" data-ev="backend" class="ev-btn tab-btn-idle text-xs px-3 py-1.5 rounded-md border cursor-pointer">④ Fusion vs Skia 底层字体引擎</button>
+        </div>
+
+        <div id="evidence-body" class="space-y-3"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: ALIGNMENT PLAN & ESTIMATOR ==================== -->
+    <section id="panel-plan" class="tab-panel hidden space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- Left: Decision Controls -->
+        <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 space-y-4">
+          <div>
+            <h2 class="text-base font-semibold text-[var(--foreground)]">对齐规格决策项</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">勾选业务要求的对齐边界，右侧实时计算需要改动的模块、预估代码量与风险点</p>
+          </div>
+
+          <div class="space-y-3">
+            <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--border)] space-y-2">
+              <div class="text-xs font-semibold text-[var(--foreground)]">1. 目标渲染后端</div>
+              <label class="flex items-start gap-2 text-xs cursor-pointer">
+                <input type="radio" name="opt-backend" value="fusion" checked class="mt-0.5 accent-[var(--primary)]" />
+                <span><strong class="text-[var(--foreground)]">仅 FusionRenderer（OHRender）</strong><br /><span class="text-[var(--muted-foreground)]">复用现有 OH_Drawing_GetFontCollectionGlobalInstance()</span></span>
+              </label>
+              <label class="flex items-start gap-2 text-xs cursor-pointer">
+                <input type="radio" name="opt-backend" value="both" class="mt-0.5 accent-[var(--primary)]" />
+                <span><strong class="text-[var(--foreground)]">同时支持 FusionRenderer + Skia 自渲染</strong><br /><span class="text-[var(--muted-foreground)]">需在 Skia/Skiko 底层补齐鸿蒙主题字体加载与重载机制</span></span>
+              </label>
+            </div>
+
+            <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--border)] space-y-2">
+              <div class="text-xs font-semibold text-[var(--foreground)]">2. 跟随主题字体的 FontFamily 范围</div>
+              <label class="flex items-start gap-2 text-xs cursor-pointer">
+                <input type="radio" name="opt-family" value="default_only" checked class="mt-0.5 accent-[var(--primary)]" />
+                <span><strong class="text-[var(--foreground)]">1:1 对齐 ByteKMP（null + FontFamily.Default）</strong><br /><span class="text-[var(--muted-foreground)]">修正 DefaultFontFamily 不再硬映射到 HarmonyOS Sans 列表</span></span>
+              </label>
+              <label class="flex items-start gap-2 text-xs cursor-pointer">
+                <input type="radio" name="opt-family" value="include_m3_sans" class="mt-0.5 accent-[var(--primary)]" />
+                <span><strong class="text-[var(--foreground)]">额外覆盖 Material3 默认（含 FontFamily.SansSerif）</strong><br /><span class="text-[var(--muted-foreground)]">Material3 TypefaceTokens.Plain 为 SansSerif，需同步调整映射策略</span></span>
+              </label>
+            </div>
+
+            <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--border)] space-y-2">
+              <div class="text-xs font-semibold text-[var(--foreground)]">3. 公开 API 兼容</div>
+              <label class="flex items-start gap-2 text-xs cursor-pointer">
+                <input type="checkbox" id="opt-api" checked class="mt-0.5 accent-[var(--primary)]" />
+                <span><strong class="text-[var(--foreground)]">透出 @Composable val systemFontId: String</strong><br /><span class="text-[var(--muted-foreground)]">与 ByteKMP PlatformFontValue.kt 对齐，供业务监听字体 ID 变更</span></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Computed Impact & Scope -->
+        <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border)]">
+            <h2 class="text-base font-semibold text-[var(--foreground)]">对应改造范围与工作量评估</h2>
+            <span id="plan-risk-badge" class="badge-warn text-xs font-semibold px-2.5 py-0.5 rounded-full">风险等级</span>
+          </div>
+          <div id="plan-summary" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+          <div id="plan-modules" class="space-y-2.5"></div>
+          <div id="plan-verify" class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-3.5 text-xs space-y-1.5"></div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="text-xs text-[var(--muted-foreground)] flex flex-wrap items-center justify-between gap-2 pt-1 pb-4">
+      <span>基于 ByteKMP &amp; CPF-CMP 源码核对生成</span>
+      <span>真机验收建议：HarmonyOS 真机（如 Mate 80 Pro）验证原页切字体、切回默认字体与换行边界</span>
+    </footer>
+  </div>
+
+  <script>
+    const MATRIX_DATA = [
+      {
+        id: 'fontid_bridge',
+        dim: '1. fontId 采集与透传',
+        sub: 'ArkTS → Kotlin 配置通道',
+        status: 'gap',
+        statusLabel: '不一致',
+        bytekmp: {
+          level: 'ok',
+          text: 'init / aboutToAppear / onConfigurationUpdated 三处采集 config.fontId → HarkoContext.systemFontIdFlow'
+        },
+        fusion: {
+          level: 'err',
+          text: 'DensityManager.ets 监听了 onConfigurationUpdated，但未读取、缓存或发送 config.fontId'
+        },
+        skia: {
+          level: 'err',
+          text: '同左，无 fontId 通道'
+        },
+        detail: {
+          why: 'CPF 的 ConfigurationWithWeight 接口与 Messenger 协议只包含 density、fontSizeScale、fontWeightScale、colorMode，完全丢失了鸿蒙 Configuration.fontId 字段。',
+          refs: [
+            'ByteKMP: ComposeView.ts:2067, 2551-2586 · HarkoContext.kt (systemFontIdFlow)',
+            'CPF: DensityManager.ets:33-36, 63-103 · DensityManager.kt:34-39, 149-153'
+          ]
+        }
+      },
+      {
+        id: 'hot_refresh',
+        dim: '2. 已打开页面热刷新',
+        sub: '原页面 + 后台切前台 + Dialog/Popup',
+        status: 'gap',
+        statusLabel: '不一致',
+        bytekmp: {
+          level: 'ok',
+          text: 'systemFontId 变化触发 scene.refreshOwnerFontFamilyResolvers()，重建主场景及所有层 resolver 并 requestDraw()'
+        },
+        fusion: {
+          level: 'err',
+          text: '仅换主题字体时 5 个变更标志全为 false，applyConfigurationUpdateVisuals 跳过 resolver 重建与缓存清理，原页面不刷新'
+        },
+        skia: {
+          level: 'err',
+          text: '同左；仅在后台恰好发生 EGL/DirectContext 重建时附带触发 full_text_image，但仍无法加载主题字体'
+        },
+        detail: {
+          why: 'ComposeArkUIViewContainer.applyConfigurationUpdateVisuals() 仅检查 densityChanged / fontWeightScaleChanged / localeChanged / themeChanged / directionChanged。仅切换主题字体时这 5 项均未变化，LocalFontFamilyResolver 引用不变，Text 节点与 SkiaParagraphIntrinsicsCache / GlobalMultiParagraphCache 全部命中旧缓存。',
+          refs: [
+            'ByteKMP: ComposeSceneMediator.ohos.kt:797-810 · CanvasLayersComposeScene.ohos.kt:298-300 · RootNodeOwner.ohos.kt:307-310, 523-531',
+            'CPF: ComposeArkUIViewContainer.kt:520-539, 585-657, 1204-1211 · ProvideSkiaCompositionLocals.kt:58-74'
+          ]
+        }
+      },
+      {
+        id: 'engine_support',
+        dim: '3. 底层引擎支持主题字体',
+        sub: 'OH_Drawing 全局字体池 vs 静态 fontconfig',
+        status: 'partial',
+        statusLabel: '仅 Fusion 一致',
+        bytekmp: {
+          level: 'ok',
+          text: 'Harko 底层使用 OH_Drawing_GetFontCollectionGlobalInstance()（API 14+ 全局字体集合）'
+        },
+        fusion: {
+          level: 'ok',
+          text: 'fusion-render 同样使用 OH_Drawing_GetFontCollectionGlobalInstance()，SkFontMgr_OHOS 对 null family 返回 ""'
+        },
+        skia: {
+          level: 'err',
+          text: '架构级不支持：SkFontMgr_New_OHOS 仅解析静态 /system/etc/fontconfig.json 与 productfontconfig.json，连冷启动都无主题字体'
+        },
+        detail: {
+          why: '这是 CPF 两个后端的分水岭：FusionRenderer 底层复用鸿蒙 OH_Drawing 全局实例，已具备渲染系统主题字体的土壤；而 Skia 自渲染后端走独立 FreeType + 静态 JSON 扫描，未接入 OH_Drawing 也没有读取系统主题字体文件。',
+          refs: [
+            'CPF Fusion: fusion-render/OHRender/modules/skparagraph/include/FontCollection.h:84-94 · SkFontMgr_ohos.cpp:171-177',
+            'CPF Skia: skiko FontMgrDefaultFactory.cc:55-60 · skia FontConfig_ohos.cpp:18-63, 366-419'
+          ]
+        }
+      },
+      {
+        id: 'family_null',
+        dim: '4. fontFamily = null',
+        sub: '裸 BasicText / TextStyle.Default',
+        status: 'gap',
+        statusLabel: '不一致',
+        bytekmp: {
+          level: 'ok',
+          text: '跳过 setFontFamilies，底层不设显式字体名，冷启动与运行时热切换均跟随系统主题字体'
+        },
+        fusion: {
+          level: 'warn',
+          text: '冷启动/新建未缓存文本可跟随主题字体；已打开页面热切换因上层断链不会刷新'
+        },
+        skia: {
+          level: 'err',
+          text: '无论冷启动还是热切换，始终回退到静态系统默认字体（HarmonyOS Sans）'
+        },
+        detail: {
+          why: '当 fontFamily == null 时，ParagraphBuilder 跳过 fontFamily?.let，OHRender TextStyle.cpp:238 对默认 "sans-serif" 不下发 OH_Drawing_SetTextStyleFontFamilies，因此在 Fusion 上新建段落会走系统主题字体——但老段落因热刷新断链停留在旧排版。',
+          refs: [
+            'ByteKMP: ParagraphBuilder.ohos.kt:214-223',
+            'CPF: ParagraphBuilder.skiko.kt:194-203 · fusion-render TextStyle.cpp:238-240'
+          ]
+        }
+      },
+      {
+        id: 'family_default',
+        dim: '5. FontFamily.Default',
+        sub: 'Material2 Typography 默认显式传入',
+        status: 'gap',
+        statusLabel: '不一致',
+        bytekmp: {
+          level: 'ok',
+          text: 'DefaultFontFamily → null → findTypefaces(null) 返回 familyName=""，规范走主题字体'
+        },
+        fusion: {
+          level: 'warn',
+          text: '硬映射到 HarmonyOS Sans 列表并经 ohosResolvePlatformTypefaces 拼 #wght= 伪别名（注册失败，仅靠查无此名意外回退）；且热切换不刷新'
+        },
+        skia: {
+          level: 'err',
+          text: '硬映射到 HarmonyOS Sans 列表并克隆注册 #wght= 变体，完全锁死在静态 HarmonyOS Sans'
+        },
+        detail: {
+          why: 'CPF 的 PlatformFont.skiko.kt:339 将 DefaultFontFamily 直接转为 FontFamily.SansSerif.aliases，而 NativeFont.ohos.kt:192-230 又为每个 alias 拼接 "#wght=400" 伪别名并尝试 registerTypeface。在 Fusion 下因系统 typeface 无 SkData，TypefaceFontProvider.cpp:95 直接 return 0 注册失败，实际传了一个不存在的家族名给 OH_Drawing，属于脆弱的意外回退，与 ByteKMP 的标准空名路径不一致。',
+          refs: [
+            'ByteKMP: PlatformFont.ohos.kt:323-343',
+            'CPF: PlatformFont.skiko.kt:339, 392-398 · NativeFont.ohos.kt:192-230 · TypefaceFontProvider.cpp:81-98'
+          ]
+        }
+      },
+      {
+        id: 'family_generic',
+        dim: '6. SansSerif / 通用字体族',
+        sub: '含 Material3 默认 TypefaceTokens.Plain',
+        status: 'gap',
+        statusLabel: '映射表不同',
+        bytekmp: {
+          level: 'warn',
+          text: 'SansSerif/Cursive→"HarmonyOS-Sans"，Serif→"serif"，Monospace→"monospace"（显式 familyName 优先级高于主题字体）'
+        },
+        fusion: {
+          level: 'warn',
+          text: 'SansSerif/Serif/Cursive 均映射为 HarmonyOS Sans / SC 4 项列表 + #wght= 伪别名；Monospace 映射 HarmonyOS Sans Mono'
+        },
+        skia: {
+          level: 'err',
+          text: '全部映射到静态 HarmonyOS Sans / SC / Mono 变体，不随主题字体变化'
+        },
+        detail: {
+          why: '注意 Material3 的 TypefaceTokens.Brand 与 Plain 均为 FontFamily.SansSerif（TypefaceTokens.kt:25-26）。在鸿蒙字体匹配优先级（familyName > 主题字体 > locale > fallback）下，显式传 "HarmonyOS-Sans" 会覆盖主题字体。如果业务大量使用 Material3，对齐时需要明确是否连同 SansSerif 一并跟随主题字体。',
+          refs: [
+            'ByteKMP: PlatformFont.ohos.kt:396-403 · material3 TypefaceTokens.kt:24-30',
+            'CPF: PlatformFont.skiko.kt:392-411 · docs CMP组件库用户手册.md:52-57'
+          ]
+        }
+      },
+      {
+        id: 'loaded_font',
+        dim: '7. 自定义字体隔离',
+        sub: 'FontFamily(Font(Res.font.xxx)) / LoadedFont',
+        status: 'same',
+        statusLabel: '完全一致',
+        bytekmp: {
+          level: 'ok',
+          text: '以独立 cacheKey 注册到 OH_Drawing_RegisterFontBuffer，不被系统主题字体覆盖'
+        },
+        fusion: {
+          level: 'ok',
+          text: '以哈希别名 __compose_font_* 注册到 OH_Drawing_RegisterFontBuffer，不被主题字体覆盖'
+        },
+        skia: {
+          level: 'ok',
+          text: '经 FontMgr.default.makeFromData 注册到 TypefaceFontProvider，独立生效'
+        },
+        detail: {
+          why: '自定义字体在两条架构和两个后端上均通过唯一别名独立注册，与系统主题字体互不干扰，行为完全一致。',
+          refs: [
+            'ByteKMP: PlatformFont.ohos.kt:315-321, 376',
+            'CPF: PlatformFont.skiko.kt:210-224, 265-274 · FusionRendererRegistration.kt:26-29'
+          ]
+        }
+      },
+      {
+        id: 'public_api',
+        dim: '8. 对外公开 API',
+        sub: '业务层感知字体切换',
+        status: 'gap',
+        statusLabel: '不一致',
+        bytekmp: {
+          level: 'ok',
+          text: '公开 @Composable val systemFontId: String（SystemFontId CompositionLocal）及 HarkoContext.systemFontIdFlow'
+        },
+        fusion: {
+          level: 'err',
+          text: '无对应公开 API（未暴露 systemFontId 或 LocalSystemFontId）'
+        },
+        skia: {
+          level: 'err',
+          text: '无对应公开 API'
+        },
+        detail: {
+          why: 'ByteKMP 业务代码可直接读取 systemFontId 作为 remember(systemFontId) 的依赖键，用于驱动自定义 Canvas 文本测量或第三方缓存重建；若迁移到 CPF 且业务存在引用，需补齐同语义 API。',
+          refs: [
+            'ByteKMP: PlatformFontValue.kt:26-36 · ComposeSceneMediator.ohos.kt:843',
+            'CPF: compose/ui ohosMain 全量检索无 fontId / systemFontId 暴露'
+          ]
+        }
+      }
+    ];
+
+    const SIM_SCENARIOS = {
+      hot_switch: {
+        null: {
+          bytekmp: {
+            verdict: 'ok',
+            outcome: '原页面立即以新主题字体重新排版、换行并重绘',
+            steps: [
+              { n: '① ArkTS 采集', s: 'ok', d: 'onConfigurationUpdated 触发，调用 onSystemFontIdChanged(config.fontId)' },
+              { n: '② Kotlin 判定', s: 'ok', d: 'systemFontId != it 成立，更新 State 与 SystemFontId Local' },
+              { n: '③ 缓存失效', s: 'ok', d: 'refreshOwnerFontFamilyResolvers() 重建主层与弹窗层 resolver + requestDraw()' },
+              { n: '④ 字体族解析', s: 'ok', d: 'fontFamily == null，跳过 setFontFamilies，保持默认不指定家族名' },
+              { n: '⑤ 底层渲染', s: 'ok', d: 'OH_Drawing_GetFontCollectionGlobalInstance() 返回新主题字形与度量' }
+            ]
+          },
+          fusion: {
+            verdict: 'err',
+            outcome: '原页面停留在旧字体与旧换行（需重进页面或新建未缓存文本才变化）',
+            steps: [
+              { n: '① ArkTS 采集', s: 'err', d: 'DensityManager 收到回调但未读取 config.fontId，仅发空配置通知' },
+              { n: '② Kotlin 判定', s: 'err', d: '回前台进 applyConfigurationUpdateVisuals：5 项变更标志全为 false' },
+              { n: '③ 缓存失效', s: 'err', d: '不重建 fontFamilyResolver、不清理 SkiaParagraphIntrinsicsCache / GlobalMultiParagraphCache' },
+              { n: '④ 字体族解析', s: 'warn', d: '未重新进入排版；若强制新建段落则会跳过 setFontFamilies' },
+              { n: '⑤ 底层渲染', s: 'ok', d: '底层 OH_Drawing 全局字体池已更新，但页面仍绘制旧缓存 Paragraph' }
+            ]
+          },
+          skia: {
+            verdict: 'err',
+            outcome: '始终显示静态 HarmonyOS Sans，既不刷新也不支持主题字体',
+            steps: [
+              { n: '① ArkTS 采集', s: 'err', d: 'DensityManager 未读取或传递 config.fontId' },
+              { n: '② Kotlin 判定', s: 'err', d: 'applyConfigurationUpdateVisuals 判定无变更，不 bump textLayoutRefreshEpoch' },
+              { n: '③ 缓存失效', s: 'err', d: 'ProvideSkiaCompositionLocals 未重建 resolver（除非恰好 EGL 重建）' },
+              { n: '④ 字体族解析', s: 'err', d: '即便重建段落，SkParagraph 也只向 SkFontMgr_New_OHOS 查询' },
+              { n: '⑤ 底层渲染', s: 'err', d: 'FontConfig_OHOS 仅读静态 /system/etc/fontconfig.json，无主题字体' }
+            ]
+          }
+        },
+        default: {
+          bytekmp: {
+            verdict: 'ok',
+            outcome: '原页面立即以新主题字体重新排版、换行并重绘',
+            steps: [
+              { n: '① ArkTS 采集', s: 'ok', d: 'onConfigurationUpdated 上报新 config.fontId' },
+              { n: '② Kotlin 判定', s: 'ok', d: 'systemFontId 变更触发回调' },
+              { n: '③ 缓存失效', s: 'ok', d: '重建所有层 fontFamilyResolver，击穿 TextLayoutCache' },
+              { n: '④ 字体族解析', s: 'ok', d: 'DefaultFontFamily → null → findTypefaces(null) 返回 familyName=""' },
+              { n: '⑤ 底层渲染', s: 'ok', d: 'OH_Drawing 见空家族名，按优先级命中系统新主题字体' }
+            ]
+          },
+          fusion: {
+            verdict: 'err',
+            outcome: '原页面停留在旧字体；且默认族走伪别名回退而非规范空名路径',
+            steps: [
+              { n: '① ArkTS 采集', s: 'err', d: 'DensityManager 未采集 config.fontId' },
+              { n: '② Kotlin 判定', s: 'err', d: 'applyConfigurationUpdateVisuals 5 项全 false，跳过刷新' },
+              { n: '③ 缓存失效', s: 'err', d: 'LocalFontFamilyResolver 引用未变，旧 Paragraph 缓存继续生效' },
+              { n: '④ 字体族解析', s: 'warn', d: 'Default→HarmonyOS Sans 列表→拼 #wght= 伪别名，registerTypeface 失败（依赖未命中回退）' },
+              { n: '⑤ 底层渲染', s: 'ok', d: '底层全局字体池有新字体，但旧文本未触发重建' }
+            ]
+          },
+          skia: {
+            verdict: 'err',
+            outcome: '始终显示静态 HarmonyOS Sans，无法跟随系统主题字体',
+            steps: [
+              { n: '① ArkTS 采集', s: 'err', d: 'DensityManager 未采集 config.fontId' },
+              { n: '② Kotlin 判定', s: 'err', d: '未触发 textLayoutRefreshEpoch 递增' },
+              { n: '③ 缓存失效', s: 'err', d: 'Resolver 与 SkiaTypefaceCache 均未刷新' },
+              { n: '④ 字体族解析', s: 'err', d: 'Default→HarmonyOS Sans→克隆 wght 变体注册到 TypefaceFontProvider' },
+              { n: '⑤ 底层渲染', s: 'err', d: 'SkFontMgr_New_OHOS 不支持主题字体，固定渲染 HarmonyOS Sans' }
+            ]
+          }
+        },
+        sans: {
+          bytekmp: {
+            verdict: 'warn',
+            outcome: '会触发重建，但显式传 "HarmonyOS-Sans" 在 OH_Drawing 中优先级高于主题字体',
+            steps: [
+              { n: '① ArkTS 采集', s: 'ok', d: '上报新 config.fontId' },
+              { n: '② Kotlin 判定', s: 'ok', d: 'systemFontId 变更触发回调' },
+              { n: '③ 缓存失效', s: 'ok', d: '重建所有层 fontFamilyResolver 并重绘' },
+              { n: '④ 字体族解析', s: 'warn', d: 'GenericFontFamiliesMapping 将 SansSerif 显式映射为 ["HarmonyOS-Sans"]' },
+              { n: '⑤ 底层渲染', s: 'warn', d: 'OH_Drawing 优先级：familyName > 主题字体，故显式名会盖过主题字体' }
+            ]
+          },
+          fusion: {
+            verdict: 'err',
+            outcome: '原页面既不刷新，且映射路径走 HarmonyOS Sans 列表 + #wght= 伪别名',
+            steps: [
+              { n: '① ArkTS 采集', s: 'err', d: '未采集 config.fontId' },
+              { n: '② Kotlin 判定', s: 'err', d: '5 项判断全 false，跳过刷新' },
+              { n: '③ 缓存失效', s: 'err', d: '缓存未清理，原页面不重排' },
+              { n: '④ 字体族解析', s: 'warn', d: 'SansSerif 映射 4 个 HarmonyOS Sans 名称并拼 #wght= 伪别名（注册失败后意外回退）' },
+              { n: '⑤ 底层渲染', s: 'warn', d: '非预期行为：新建文本若因伪别名查无此名可能意外回退，不可靠' }
+            ]
+          },
+          skia: {
+            verdict: 'err',
+            outcome: '始终显示静态 HarmonyOS Sans，不支持主题字体',
+            steps: [
+              { n: '① ArkTS 采集', s: 'err', d: '未采集 config.fontId' },
+              { n: '② Kotlin 判定', s: 'err', d: '跳过刷新' },
+              { n: '③ 缓存失效', s: 'err', d: '缓存未清理' },
+              { n: '④ 字体族解析', s: 'err', d: '注册 HarmonyOS Sans#wght=... 变体' },
+              { n: '⑤ 底层渲染', s: 'err', d: 'SkFontMgr_New_OHOS 仅支持静态系统字体' }
+            ]
+          }
+        },
+        custom: {
+          bytekmp: {
+            verdict: 'ok',
+            outcome: '保持业务自定义字体不受影响（符合预期）',
+            steps: [
+              { n: '① ArkTS 采集', s: 'ok', d: '上报 config.fontId' },
+              { n: '② Kotlin 判定', s: 'ok', d: '触发 resolver 刷新' },
+              { n: '③ 缓存失效', s: 'ok', d: '重建 resolver 后重新按 cacheKey 加载自定义字体' },
+              { n: '④ 字体族解析', s: 'ok', d: 'LoadedFont 注册为独立 cacheKey 别名' },
+              { n: '⑤ 底层渲染', s: 'ok', d: 'OH_Drawing 精确命中已注册自定义字体，不受主题字体覆盖' }
+            ]
+          },
+          fusion: {
+            verdict: 'ok',
+            outcome: '保持业务自定义字体不受影响（符合预期）',
+            steps: [
+              { n: '① ArkTS 采集', s: 'ok', d: '自定义字体不依赖系统主题字体切换' },
+              { n: '② Kotlin 判定', s: 'ok', d: '无需随主题字体变更字形' },
+              { n: '③ 缓存失效', s: 'ok', d: '继续复用已排版自定义字体结果' },
+              { n: '④ 字体族解析', s: 'ok', d: 'LoadedFont 以 __compose_font_* 哈希别名注册' },
+              { n: '⑤ 底层渲染', s: 'ok', d: 'OH_Drawing_RegisterFontBuffer 精确命中自定义字体' }
+            ]
+          },
+          skia: {
+            verdict: 'ok',
+            outcome: '保持业务自定义字体不受影响（符合预期）',
+            steps: [
+              { n: '① ArkTS 采集', s: 'ok', d: '自定义字体不依赖系统主题字体' },
+              { n: '② Kotlin 判定', s: 'ok', d: '无需变更' },
+              { n: '③ 缓存失效', s: 'ok', d: '复用现有缓存' },
+              { n: '④ 字体族解析', s: 'ok', d: 'FontMgr.default.makeFromData 注册独立别名' },
+              { n: '⑤ 底层渲染', s: 'ok', d: 'SkParagraph 精确渲染自定义字体' }
+            ]
+          }
+        }
+      },
+      cold_start: {
+        null: {
+          bytekmp: {
+            verdict: 'ok',
+            outcome: '首次打开即正确显示系统主题字体',
+            steps: [
+              { n: '① ArkTS 采集', s: 'ok', d: 'ComposeInitializer.init / aboutToAppear 同步初始 fontId' },
+              { n: '② Kotlin 判定', s: 'ok', d: 'systemFontIdFlow 持有当前 fontId' },
+              { n: '③ 缓存失效', s: 'ok', d: '冷启动空缓存，首次构建 Paragraph' },
+              { n: '④ 字体族解析', s: 'ok', d: 'fontFamily == null，不设置显式 familyName' },
+              { n: '⑤ 底层渲染', s: 'ok', d: 'OH_Drawing 全局字体池直接渲染当前主题字体' }
+            ]
+          },
+          fusion: {
+            verdict: 'ok',
+            outcome: '首次打开可显示系统主题字体（容易让人误以为已完全支持）',
+            steps: [
+              { n: '① ArkTS 采集', s: 'warn', d: '未采集 fontId（冷启动时不依赖该值也能读到全局字体池）' },
+              { n: '② Kotlin 判定', s: 'ok', d: '冷启动无历史状态对比' },
+              { n: '③ 缓存失效', s: 'ok', d: '冷启动空缓存，新建 OH_Drawing_Typography' },
+              { n: '④ 字体族解析', s: 'ok', d: 'fontFamily == null，跳过 setFontFamilies' },
+              { n: '⑤ 底层渲染', s: 'ok', d: 'fusion-render 使用 OH_Drawing_GetFontCollectionGlobalInstance()，渲染当前主题字体' }
+            ]
+          },
+          skia: {
+            verdict: 'err',
+            outcome: '冷启动仍显示静态 HarmonyOS Sans，不显示系统主题字体',
+            steps: [
+              { n: '① ArkTS 采集', s: 'err', d: '未采集 fontId' },
+              { n: '② Kotlin 判定', s: 'err', d: '无主题字体注入路径' },
+              { n: '③ 缓存失效', s: 'ok', d: '冷启动首次构建段落' },
+              { n: '④ 字体族解析', s: 'err', d: 'SkParagraph 回退至 SkFontMgr_New_OHOS 默认族' },
+              { n: '⑤ 底层渲染', s: 'err', d: 'FontConfig_OHOS 只扫描 /system/etc/fontconfig.json，读不到主题字体' }
+            ]
+          }
+        },
+        default: {
+          bytekmp: {
+            verdict: 'ok',
+            outcome: '首次打开即规范显示系统主题字体',
+            steps: [
+              { n: '① ArkTS 采集', s: 'ok', d: '初始化同步当前 fontId' },
+              { n: '② Kotlin 判定', s: 'ok', d: '持有初始 systemFontId' },
+              { n: '③ 缓存失效', s: 'ok', d: '冷启动空缓存' },
+              { n: '④ 字体族解析', s: 'ok', d: 'DefaultFontFamily → null → 传空串 ""' },
+              { n: '⑤ 底层渲染', s: 'ok', d: 'OH_Drawing 命中当前主题字体' }
+            ]
+          },
+          fusion: {
+            verdict: 'warn',
+            outcome: '冷启动虽可能意外回退到主题字体，但实现路径脆弱（依赖注册失败）',
+            steps: [
+              { n: '① ArkTS 采集', s: 'warn', d: '未采集 fontId' },
+              { n: '② Kotlin 判定', s: 'ok', d: '冷启动首次排版' },
+              { n: '③ 缓存失效', s: 'ok', d: '空缓存' },
+              { n: '④ 字体族解析', s: 'warn', d: 'Default→HarmonyOS Sans→#wght= 伪别名，TypefaceFontProvider 拒绝注册' },
+              { n: '⑤ 底层渲染', s: 'warn', d: 'OH_Drawing 查无 #wght= 别名后意外回退到全局主题字体，非规范设计' }
+            ]
+          },
+          skia: {
+            verdict: 'err',
+            outcome: '冷启动固定显示 HarmonyOS Sans',
+            steps: [
+              { n: '① ArkTS 采集', s: 'err', d: '未采集 fontId' },
+              { n: '② Kotlin 判定', s: 'err', d: '无主题字体机制' },
+              { n: '③ 缓存失效', s: 'ok', d: '冷启动' },
+              { n: '④ 字体族解析', s: 'err', d: '锁定 HarmonyOS Sans#wght= 变体' },
+              { n: '⑤ 底层渲染', s: 'err', d: 'SkFontMgr_New_OHOS 无主题字体支持' }
+            ]
+          }
+        },
+        sans: {
+          bytekmp: {
+            verdict: 'warn',
+            outcome: '显式传入 "HarmonyOS-Sans"，覆盖系统主题字体',
+            steps: [
+              { n: '① ArkTS 采集', s: 'ok', d: '初始化同步 fontId' },
+              { n: '② Kotlin 判定', s: 'ok', d: '正常初始化' },
+              { n: '③ 缓存失效', s: 'ok', d: '冷启动' },
+              { n: '④ 字体族解析', s: 'warn', d: 'SansSerif 映射为 ["HarmonyOS-Sans"]' },
+              { n: '⑤ 底层渲染', s: 'warn', d: 'OH_Drawing 按 familyName 优先匹配 HarmonyOS-Sans' }
+            ]
+          },
+          fusion: {
+            verdict: 'warn',
+            outcome: '因 #wght= 伪别名未注册，行为与 ByteKMP 不一致（可能意外回退主题字体）',
+            steps: [
+              { n: '① ArkTS 采集', s: 'warn', d: '未采集 fontId' },
+              { n: '② Kotlin 判定', s: 'ok', d: '冷启动' },
+              { n: '③ 缓存失效', s: 'ok', d: '冷启动' },
+              { n: '④ 字体族解析', s: 'warn', d: 'SansSerif → "HarmonyOS Sans#wght=400"（Fusion 注册失败）' },
+              { n: '⑤ 底层渲染', s: 'warn', d: '未命中家族名触发系统 fallback，行为未受控' }
+            ]
+          },
+          skia: {
+            verdict: 'err',
+            outcome: '固定显示 HarmonyOS Sans',
+            steps: [
+              { n: '① ArkTS 采集', s: 'err', d: '无 fontId' },
+              { n: '② Kotlin 判定', s: 'err', d: '无主题字体逻辑' },
+              { n: '③ 缓存失效', s: 'ok', d: '冷启动' },
+              { n: '④ 字体族解析', s: 'err', d: '匹配并注册 HarmonyOS Sans 变体' },
+              { n: '⑤ 底层渲染', s: 'err', d: '静态 fontconfig.json 渲染 HarmonyOS Sans' }
+            ]
+          }
+        },
+        custom: {
+          bytekmp: {
+            verdict: 'ok',
+            outcome: '冷启动正确显示自定义字体',
+            steps: [
+              { n: '① ArkTS 采集', s: 'ok', d: '正常初始化' },
+              { n: '② Kotlin 判定', s: 'ok', d: '正常初始化' },
+              { n: '③ 缓存失效', s: 'ok', d: '首次加载' },
+              { n: '④ 字体族解析', s: 'ok', d: 'LoadedFont 注册唯一 cacheKey' },
+              { n: '⑤ 底层渲染', s: 'ok', d: 'OH_Drawing 渲染自定义字体' }
+            ]
+          },
+          fusion: {
+            verdict: 'ok',
+            outcome: '冷启动正确显示自定义字体',
+            steps: [
+              { n: '① ArkTS 采集', s: 'ok', d: '正常初始化' },
+              { n: '② Kotlin 判定', s: 'ok', d: '正常初始化' },
+              { n: '③ 缓存失效', s: 'ok', d: '首次加载' },
+              { n: '④ 字体族解析', s: 'ok', d: 'LoadedFont 注册 __compose_font_* 别名' },
+              { n: '⑤ 底层渲染', s: 'ok', d: 'OH_Drawing 渲染自定义字体' }
+            ]
+          },
+          skia: {
+            verdict: 'ok',
+            outcome: '冷启动正确显示自定义字体',
+            steps: [
+              { n: '① ArkTS 采集', s: 'ok', d: '正常初始化' },
+              { n: '② Kotlin 判定', s: 'ok', d: '正常初始化' },
+              { n: '③ 缓存失效', s: 'ok', d: '首次加载' },
+              { n: '④ 字体族解析', s: 'ok', d: 'FontMgr.makeFromData 注册别名' },
+              { n: '⑤ 底层渲染', s: 'ok', d: 'SkParagraph 渲染自定义字体' }
+            ]
+          }
+        }
+      },
+      weight_scale: {
+        null: buildWeightControl(),
+        default: buildWeightControl(),
+        sans: buildWeightControl(),
+        custom: buildWeightControl()
+      }
+    };
+
+    function buildWeightControl() {
+      return {
+        bytekmp: {
+          verdict: 'ok',
+          outcome: '对照组：字号缩放与字重加粗均正常热刷新',
+          steps: [
+            { n: '① ArkTS 采集', s: 'ok', d: 'onFontSizeScaleChanged / onFontWeightScaleChanged 上报' },
+            { n: '② Kotlin 判定', s: 'ok', d: 'fontWeightScaleFlowJob / fontSizeScaleFlow 触发' },
+            { n: '③ 缓存失效', s: 'ok', d: '更新 scene.density 或 refreshOwnerFontFamilyResolvers()' },
+            { n: '④ 字体族解析', s: 'ok', d: 'OHOSResolveInterceptor 缩放字重（四舍五入至百位）' },
+            { n: '⑤ 底层渲染', s: 'ok', d: 'OH_Drawing 按新字号/字重重排重绘' }
+          ]
+        },
+        fusion: {
+          verdict: 'ok',
+          outcome: '对照组：CPF 公版已完整实现（此能力常与“换主题字体”混淆）',
+          steps: [
+            { n: '① ArkTS 采集', s: 'ok', d: 'DensityManager.ets 读取 fontSizeScale / fontWeightScale 并通知 Kotlin' },
+            { n: '② Kotlin 判定', s: 'ok', d: 'densityChanged / fontWeightScaleChanged == true（且 onPageShow 有延迟 100ms 补检）' },
+            { n: '③ 缓存失效', s: 'ok', d: '重建 fontFamilyResolver + OhosFontWeightScaleBridge + softClearOnConfigurationChanged' },
+            { n: '④ 字体族解析', s: 'ok', d: 'OHOSResolveInterceptor 连续缩放字重（1..900）' },
+            { n: '⑤ 底层渲染', s: 'ok', d: 'OH_Drawing 按新字号/字重重排重绘' }
+          ]
+        },
+        skia: {
+          verdict: 'ok',
+          outcome: '对照组：CPF 公版 Skia 后端字号与字重加粗同样已完整实现',
+          steps: [
+            { n: '① ArkTS 采集', s: 'ok', d: 'DensityManager.ets 上报 fontSizeScale / fontWeightScale' },
+            { n: '② Kotlin 判定', s: 'ok', d: 'OhosFontWeightScaleBridge 递增 textLayoutRefreshEpoch' },
+            { n: '③ 缓存失效', s: 'ok', d: 'ProvideSkiaCompositionLocals 重建 resolver + 清布局缓存' },
+            { n: '④ 字体族解析', s: 'ok', d: 'ohosResolvePlatformTypefaces 克隆 VF wght 轴注册变体' },
+            { n: '⑤ 底层渲染', s: 'ok', d: 'SkParagraph 以新 VF wght 变体重绘' }
+          ]
+        }
+      };
+    }
+
+    const EVIDENCE_DATA = {
+      arkts: {
+        title: '① ArkTS 配置采集对比：ByteKMP 上报 fontId，CPF DensityManager 完全未处理',
+        summary: 'CPF 的 DensityManager 已经订阅了 ApplicationContext 的 environment 回调，但在类型定义、缓存字段和 Messenger 查询协议里完全遗漏了 config.fontId。',
+        leftTitle: 'ByteKMP · ComposeView.ts (L2067, L2551-2586)',
+        leftCode: `// aboutToAppear()
+onFontWeightScaleChanged(uiContext.config.fontWeightScale ?? 1);
+onSystemFontIdChanged(uiContext.config.fontId ?? '');
+
+// ComposeInitializer.init() -> appContext.on("environment")
+onConfigurationUpdated(config) {
+  if (!ComposeInitializer.useCustomFontSizeScale) {
+    onFontSizeScaleChanged(config.fontSizeScale ?? 1);
+  }
+  onFontWeightScaleChanged(config.fontWeightScale ?? 1);
+  onSystemFontIdChanged(config.fontId ?? '');   // ✅ 实时上报 fontId
+  onLanguageChanged(config.language ?? language, region);
+}`,
+        rightTitle: 'CPF 公版 · DensityManager.ets (L33-36, L63-103)',
+        rightCode: `interface ConfigurationWithWeight {
+  fontWeightScale?: number;
+  fontSizeScale?: number;
+  // ❌ 缺失 fontId?: string
+}
+
+// Messenger 通道仅注册了 4 个查询，没有 getFontId：
+this.messenger.onReceive("compose.ui:Density.getDensity", ...)
+this.messenger.onReceive("compose.ui:Density.getFontScale", ...)
+this.messenger.onReceive("compose.ui:Density.getFontWeightScale", ...)
+this.messenger.onReceive("compose.ui:Density.getColorMode", ...)
+// onConfigurationUpdated() 只调 updateConfig() + notifyDensityChanged()`
+      },
+      refresh: {
+        title: '② Kotlin 热刷新判定对比：CPF 仅换字体时 5 项条件全 false 直接跳过',
+        summary: 'ByteKMP 在提交 39afc422694 中新增了 refreshOwnerFontFamilyResolvers()，只要 systemFontId 变更就重建主层及所有子图层的 resolver；CPF 的 applyConfigurationUpdateVisuals() 未纳入 fontIdChanged，导致老页面完全不触发重排重绘。',
+        leftTitle: 'ByteKMP · ComposeSceneMediator.ohos.kt (L797-810)',
+        leftCode: `var systemFontId by rememberSaveable {
+    mutableStateOf(HarkoContext.systemFontIdFlow.value)
+}
+val systemFontIdCallback = remember {
+    { it: String ->
+        if (systemFontId != it) {
+            systemFontId = it
+            scene.refreshOwnerFontFamilyResolvers() // ✅ 刷新主层+弹窗层
+        }
+    }.also { systemFontIdChangedCallbacks[id] = it }
+}
+// 同时暴露公开 API：PlatformFontValue.kt
+// val systemFontId: String @Composable get() = SystemFontId.current`,
+        rightTitle: 'CPF 公版 · ComposeArkUIViewContainer.kt (L585-657)',
+        rightCode: `// 仅换系统主题字体时：以下 5 个布尔值全部为 false！
+val densityChanged = prevDensity != newDensity
+val fontWeightScaleChanged = prevFontWeightScale != newFontWeightScale
+val localeChanged = syncLocaleState()
+val directionChanged = layoutDirection != prevLayoutDirection
+val themeChanged = syncSystemThemeState()
+
+if (densityChanged || fontWeightScaleChanged || localeChanged) {
+    // ❌ 不会进入：不重建 fontFamilyResolver、不 bump Skia epoch
+    // ❌ 不会调用 OhosImageMemoryPolicy.softClearOnConfigurationChanged()
+}
+// onPageShow() 里的前景补检也只查 fontWeightScale 和 locale，未查 fontId`
+      },
+      default_font: {
+        title: '③ FontFamily.Default 映射对比：标准空名 vs 伪别名意外回退',
+        summary: 'ByteKMP 将 DefaultFontFamily 映射为 null（最终传 "" 给 OH_Drawing）；CPF 不仅把 DefaultFontFamily 映射为 HarmonyOS Sans 列表，还经 ohosResolvePlatformTypefaces 拼接 "#wght=" 伪别名。',
+        leftTitle: 'ByteKMP · PlatformFont.ohos.kt (L323-343)',
+        leftCode: `internal fun loadPlatformTypes(
+    fontFamily: FontFamily,
+    fontWeight: FontWeight = FontWeight.Normal,
+    fontStyle: FontStyle = FontStyle.Normal
+): FontLoadResult {
+    val aliases = ensureRegistered(fontFamily)
+    val style = fontStyle.asHarko().withWeight(fontWeight.weight)
+    val typeface = fonts.findTypefaces(aliases?.toTypedArray(), style).first()
+    return FontLoadResult(typeface, aliases ?: listOf(typeface?.familyName ?: ""))
+}
+
+private fun ensureRegistered(fontFamily: FontFamily): List<String>? =
+    when (fontFamily) {
+        is DefaultFontFamily -> null  // ✅ 返回 null -> 底层传 "" -> 主题字体生效
+        ...
+    }`,
+        rightTitle: 'CPF 公版 · PlatformFont.skiko.kt (L339, L394) & NativeFont.ohos.kt (L192-230)',
+        rightCode: `// PlatformFont.skiko.kt
+is DefaultFontFamily -> FontFamily.SansSerif.aliases
+// Platform.OHOS -> ["HarmonyOS Sans", "HarmonyOS-Sans", "HarmonyOS Sans SC", ...]
+
+// NativeFont.ohos.kt -> ohosResolvePlatformTypefaces()
+val key = "$alias#wght=\${weight.weight}"  // 拼出 "HarmonyOS Sans#wght=400"
+ensureRegistered(instantiated, key)
+// ⚠️ Fusion 下 TypefaceFontProvider.cpp:86 因系统 typeface 无 SkData 直接 return 0
+// ⚠️ 却仍把未注册的 "#wght=" 伪别名返回给 OH_Drawing_SetTextStyleFontFamilies！
+// ❌ Skia 下则真的把 HarmonyOS Sans 变体注册进去，彻底锁死在 HarmonyOS Sans`
+      },
+      backend: {
+        title: '④ 底层字体引擎对比：FusionRenderer 已接全局字体池，Skia 后端为静态 JSON',
+        summary: '这是两个渲染后端的根本差距：fusion-render 封装鸿蒙 OH_Drawing 全局字体池，天生感知系统主题字体；而 CPF Skia 后端直接链接 libskia.a 的静态 FontConfig_OHOS，对系统主题字体一无所知。',
+        leftTitle: 'CPF Fusion · FontCollection.h (L84-94) & SkFontMgr_ohos.cpp (L171-177)',
+        leftCode: `// fusion-render/OHRender/modules/skparagraph/include/FontCollection.h
+fFontCollectionOHOS = std::shared_ptr<OH_Drawing_FontCollection>(
+    OHDrawingAPI::OH_Drawing_GetFontCollectionGlobalInstance(), // ✅ 系统主题字体前提
+    OHFontCollectionDeleter
+);
+
+// fusion-render/OHRender/src/ports/SkFontMgr_ohos.cpp
+if (familyName == nullptr) {
+    // 鸿蒙系统字体引擎匹配优先级：familyName > 主题字体 > locale语言 > fallback
+    // 设置为 HarmonyOS-Sans 会覆盖主题字体，这里设置为空字符串使主题字体生效
+    return sk_sp<SkTypeface>(new SkTypeface(OH_Drawing_TypefaceCreateDefault(), "", style));
+}`,
+        rightTitle: 'CPF Skia · FontMgrDefaultFactory.cc (L55-60) & FontConfig_ohos.cpp (L18-63)',
+        rightCode: `// skiko/src/commonMain/cpp/common/FontMgrDefaultFactory.cc
+#if defined(SK_BUILD_FOR_OHOS) && !defined(USE_OHRENDER)
+    return SkFontMgr_New_OHOS(); // ❌ 不走 OH_Drawing
+#endif
+
+// skia/src/ports/skia_ohos/FontConfig_ohos.cpp
+static const char* PRODUCT_DEFAULT_CONFIG = "/system/etc/productfontconfig.json";
+static const char* OHOS_DEFAULT_CONFIG    = "/system/etc/fontconfig.json";
+// ❌ 构造时一次性扫描静态目录与 JSON，全程无主题字体文件读取、无热重载接口`
+      }
+    };
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    function levelBadgeClass(level) {
+      if (level === 'ok') return 'badge-ok';
+      if (level === 'warn') return 'badge-warn';
+      return 'badge-err';
+    }
+
+    function levelIcon(level) {
+      if (level === 'ok') return '✅';
+      if (level === 'warn') return '⚠️';
+      return '❌';
+    }
+
+    // ---- Theme Toggle ----
+    function initThemeToggle() {
+      const root = document.documentElement;
+      const btn = document.getElementById('theme-toggle');
+      const media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+      function currentEffectiveTheme() {
+        const explicit = root.getAttribute('data-theme');
+        if (explicit === 'dark' || explicit === 'light') return explicit;
+        return media && media.matches ? 'dark' : 'light';
+      }
+
+      function syncButtonLabel() {
+        const isDark = currentEffectiveTheme() === 'dark';
+        btn.textContent = isDark ? '切换浅色' : '切换深色';
+      }
+
+      btn.addEventListener('click', () => {
+        const next = currentEffectiveTheme() === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        syncButtonLabel();
+      });
+
+      if (media && media.addEventListener) {
+        media.addEventListener('change', syncButtonLabel);
+      }
+      syncButtonLabel();
+    }
+
+    // ---- Tab & Hash Routing ----
+    const VALID_TABS = ['matrix', 'pipeline', 'evidence', 'plan'];
+
+    function activateTab(target, updateHash) {
+      const tabName = VALID_TABS.includes(target) ? target : 'matrix';
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        const active = b.getAttribute('data-tab') === tabName;
+        b.classList.toggle('tab-btn-active', active);
+        b.classList.toggle('tab-btn-idle', !active);
+      });
+      document.querySelectorAll('.tab-panel').forEach(p => {
+        p.classList.toggle('hidden', p.id !== `panel-${tabName}`);
+      });
+      if (updateHash && location.hash !== `#${tabName}`) {
+        history.replaceState(null, '', `#${tabName}`);
+      }
+    }
+
+    // ---- Render Tab 1: Matrix ----
+    let currentFilter = 'all';
+    const expandedRows = new Set(['hot_refresh', 'engine_support']);
+
+    function renderMatrix() {
+      const container = document.getElementById('matrix-container');
+      const rows = MATRIX_DATA.filter(r => currentFilter === 'all' || r.status === currentFilter);
+
+      let html = `
+        <table class="w-full min-w-[760px] text-left border-collapse text-xs">
+          <thead>
+            <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+              <th class="py-2.5 pr-3 font-semibold w-[19%]">能力规格维度</th>
+              <th class="py-2.5 px-3 font-semibold w-[24%]">ByteKMP（基准规格）</th>
+              <th class="py-2.5 px-3 font-semibold w-[24%]">CPF 公版 · FusionRenderer</th>
+              <th class="py-2.5 px-3 font-semibold w-[22%]">CPF 公版 · Skia 自渲染</th>
+              <th class="py-2.5 pl-3 font-semibold w-[11%] text-right">一致性</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--card-border)]">
+      `;
+
+      for (const row of rows) {
+        const isOpen = expandedRows.has(row.id);
+        const statusCls = row.status === 'same' ? 'badge-ok' : (row.status === 'partial' ? 'badge-warn' : 'badge-err');
+        html += `
+          <tr class="row-hover cursor-pointer transition-colors" data-row-id="${row.id}">
+            <td class="py-3 pr-3 align-top">
+              <div class="font-semibold text-[var(--foreground)] flex items-center gap-1.5">
+                <span class="text-[var(--muted-foreground)] font-mono">${isOpen ? '▾' : '▸'}</span>
+                <span>${escapeHtml(row.dim)}</span>
+              </div>
+              <div class="text-[var(--muted-foreground)] pl-4 mt-0.5">${escapeHtml(row.sub)}</div>
+            </td>
+            <td class="py-3 px-3 align-top leading-relaxed">
+              <span class="mr-1">${levelIcon(row.bytekmp.level)}</span>${escapeHtml(row.bytekmp.text)}
+            </td>
+            <td class="py-3 px-3 align-top leading-relaxed">
+              <span class="mr-1">${levelIcon(row.fusion.level)}</span>${escapeHtml(row.fusion.text)}
+            </td>
+            <td class="py-3 px-3 align-top leading-relaxed">
+              <span class="mr-1">${levelIcon(row.skia.level)}</span>${escapeHtml(row.skia.text)}
+            </td>
+            <td class="py-3 pl-3 align-top text-right">
+              <span class="${statusCls} inline-block font-semibold px-2 py-0.5 rounded-full whitespace-nowrap">${escapeHtml(row.statusLabel)}</span>
+            </td>
+          </tr>
+        `;
+        if (isOpen) {
+          html += `
+            <tr class="bg-[var(--content)]">
+              <td colspan="5" class="px-4 py-3 text-xs space-y-2 border-l-2" style="border-left-color: var(--primary);">
+                <div class="text-[var(--foreground)] leading-relaxed"><strong class="text-[var(--primary)]">差异根因：</strong>${escapeHtml(row.detail.why)}</div>
+                <div class="flex flex-wrap gap-2">
+                  ${row.detail.refs.map(ref => `<span class="font-mono bg-[var(--card)] border border-[var(--border)] text-[var(--code-foreground)] px-2 py-0.5 rounded">${escapeHtml(ref)}</span>`).join('')}
+                </div>
+              </td>
+            </tr>
+          `;
+        }
+      }
+
+      html += '</tbody></table>';
+      container.innerHTML = html;
+
+      container.querySelectorAll('tr[data-row-id]').forEach(tr => {
+        tr.addEventListener('click', () => {
+          const id = tr.getAttribute('data-row-id');
+          if (expandedRows.has(id)) expandedRows.delete(id);
+          else expandedRows.add(id);
+          renderMatrix();
+        });
+      });
+    }
+
+    // ---- Render Tab 2: Simulator ----
+    function renderSimulator() {
+      const scenario = document.getElementById('sim-scenario').value;
+      const family = document.getElementById('sim-family').value;
+      const data = SIM_SCENARIOS[scenario][family];
+      const out = document.getElementById('sim-output');
+
+      const columns = [
+        { key: 'bytekmp', title: 'ByteKMP（Harko / OH_Drawing）' },
+        { key: 'fusion', title: 'CPF 公版 · FusionRenderer' },
+        { key: 'skia', title: 'CPF 公版 · Skia 自渲染' }
+      ];
+
+      out.innerHTML = columns.map(col => {
+        const item = data[col.key];
+        const cardTint = item.verdict === 'ok' ? 'surface-tint-success' : (item.verdict === 'warn' ? 'surface-tint-warning' : 'surface-tint-error');
+        const badgeCls = levelBadgeClass(item.verdict);
+        const badgeTxt = item.verdict === 'ok' ? '符合预期' : (item.verdict === 'warn' ? '部分/受限' : '失效/不支持');
+
+        return `
+          <div class="rounded-xl border border-[var(--border)] bg-[var(--content)] flex flex-col justify-between overflow-hidden">
+            <div class="p-3.5 border-b border-[var(--border)] bg-[var(--card)] flex items-center justify-between gap-2">
+              <div class="font-semibold text-xs sm:text-sm text-[var(--foreground)]">${escapeHtml(col.title)}</div>
+              <span class="${badgeCls} text-xs font-semibold px-2 py-0.5 rounded-full shrink-0">${badgeTxt}</span>
+            </div>
+            <div class="p-3.5 space-y-2.5 flex-1">
+              ${item.steps.map(st => `
+                <div class="flex items-start gap-2.5 text-xs">
+                  <span class="shrink-0 mt-0.5">${levelIcon(st.s)}</span>
+                  <div class="min-w-0">
+                    <div class="font-semibold text-[var(--foreground)]">${escapeHtml(st.n)}</div>
+                    <div class="text-[var(--muted-foreground)] leading-relaxed">${escapeHtml(st.d)}</div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+            <div class="p-3 border-t text-xs font-medium leading-relaxed ${cardTint}">
+              <span class="font-semibold text-[var(--foreground)]">最终表现：</span>${escapeHtml(item.outcome)}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // ---- Render Tab 3: Evidence ----
+    let currentEv = 'arkts';
+    function renderEvidence() {
+      const ev = EVIDENCE_DATA[currentEv];
+      const body = document.getElementById('evidence-body');
+      body.innerHTML = `
+        <div class="space-y-1">
+          <h3 class="text-sm font-semibold text-[var(--foreground)]">${escapeHtml(ev.title)}</h3>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${escapeHtml(ev.summary)}</p>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+          <div class="space-y-1.5 min-w-0">
+            <div class="text-xs font-semibold text-[var(--foreground)] font-mono">${escapeHtml(ev.leftTitle)}</div>
+            <pre class="code-block rounded-lg p-3 text-xs font-mono leading-relaxed overflow-x-auto m-0"><code>${escapeHtml(ev.leftCode)}</code></pre>
+          </div>
+          <div class="space-y-1.5 min-w-0">
+            <div class="text-xs font-semibold text-[var(--foreground)] font-mono">${escapeHtml(ev.rightTitle)}</div>
+            <pre class="code-block rounded-lg p-3 text-xs font-mono leading-relaxed overflow-x-auto m-0"><code>${escapeHtml(ev.rightCode)}</code></pre>
+          </div>
+        </div>
+      `;
+    }
+
+    // ---- Render Tab 4: Plan & Estimator ----
+    function renderPlan() {
+      const backend = document.querySelector('input[name="opt-backend"]:checked').value;
+      const family = document.querySelector('input[name="opt-family"]:checked').value;
+      const includeApi = document.getElementById('opt-api').checked;
+
+      const modules = [
+        {
+          name: 'compose/ui/ui-arkui (ArkTS)',
+          files: 'DensityManager.ets · ComposeMessengerServices.ets',
+          work: '扩展 ConfigurationWithWeight 读取 config.fontId，新增 compose.ui:Density.getFontId 通道，并在初始化与 onConfigurationUpdated 同步缓存',
+          locMin: 20, locMax: 35, tag: '必改'
+        },
+        {
+          name: 'compose/ui/ui (ohosMain Kotlin)',
+          files: 'DensityManager.kt · ComposeArkUIViewContainer.kt',
+          work: '新增 fontIdState 与 fontIdChanged 独立判定；变更时重建 fontFamilyResolver、调用 softClearOnConfigurationChanged()、清理 GlobalTypefaceCache / SkiaTypefaceCache，并在 onPageShow 增加前景补检',
+          locMin: 35, locMax: 60, tag: '必改'
+        },
+        {
+          name: 'compose/ui/ui-text (ohosMain / skikoMain)',
+          files: 'PlatformFont.skiko.kt · NativeFont.ohos.kt',
+          work: family === 'default_only'
+            ? '修正 DefaultFontFamily 在 OHOS/Fusion 下走标准空家族名（""）路径，避免经 HarmonyOS Sans 列表拼 #wght= 伪别名；保持 SansSerif 等通用族与 ByteKMP 规格一致'
+            : '同时调整 DefaultFontFamily 与 FontFamily.SansSerif（Material3 默认）在 OHOS 下的默认别名解析策略，使其均不覆盖系统主题字体',
+          locMin: family === 'default_only' ? 20 : 30,
+          locMax: family === 'default_only' ? 40 : 55,
+          tag: '必改'
+        }
+      ];
+
+      if (includeApi) {
+        modules.push({
+          name: 'compose/ui/ui (公开 API 层)',
+          files: '新增 PlatformFontValue.ohos.kt · ProvideContainerCompositionLocals',
+          work: '提供 LocalSystemFontId 与 @Composable val systemFontId: String，对齐 ByteKMP 业务侧 API',
+          locMin: 15, locMax: 25, tag: 'API 对齐'
+        });
+      }
+
+      if (backend === 'both') {
+        modules.push({
+          name: 'skia / skiko (Skia 自渲染后端底层)',
+          files: 'FontMgrDefaultFactory.cc · SkFontMgr_ohos.cpp · FontConfig_ohos.cpp',
+          work: '架构级改造：为 Skia OHOS 后端接入系统主题字体加载与动态重载（读取/注册当前主题字体文件或桥接系统主题字体），并在 fontId 切换时重建 SkFontMgr / 清理 SkTypefaceCache 与 glyph strike 缓存',
+          locMin: 220, locMax: 450, tag: '高风险/架构级'
+        });
+      }
+
+      const prodMin = modules.reduce((s, m) => s + m.locMin, 0);
+      const prodMax = modules.reduce((s, m) => s + m.locMax, 0);
+      const testMin = backend === 'both' ? 120 : 50;
+      const testMax = backend === 'both' ? 220 : 100;
+
+      const riskBadge = document.getElementById('plan-risk-badge');
+      if (backend === 'both') {
+        riskBadge.className = 'badge-err text-xs font-semibold px-2.5 py-0.5 rounded-full';
+        riskBadge.textContent = '风险：高（含 Skia 底层字体引擎改造）';
+      } else {
+        riskBadge.className = 'badge-ok text-xs font-semibold px-2.5 py-0.5 rounded-full';
+        riskBadge.textContent = '风险：低-中（复用 Fusion OH_Drawing 全局池）';
+      }
+
+      document.getElementById('plan-summary').innerHTML = `
+        <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3">
+          <div class="text-xs text-[var(--muted-foreground)]">生产代码估算</div>
+          <div class="text-lg font-bold text-[var(--foreground)] mt-0.5">${prodMin}–${prodMax} 行</div>
+          <div class="text-xs text-[var(--muted-foreground)]">涉及 ${modules.length} 个模块</div>
+        </div>
+        <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3">
+          <div class="text-xs text-[var(--muted-foreground)]">回归测试估算</div>
+          <div class="text-lg font-bold text-[var(--foreground)] mt-0.5">${testMin}–${testMax} 行</div>
+          <div class="text-xs text-[var(--muted-foreground)]">单测 + 原页/切回默认字体用例</div>
+        </div>
+        <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3">
+          <div class="text-xs text-[var(--muted-foreground)]">是否需改底层 C++</div>
+          <div class="text-lg font-bold ${backend === 'both' ? 'text-[var(--error)]' : 'text-[var(--success)]'} mt-0.5">${backend === 'both' ? '需要（Skia/Skiko）' : '不需要'}</div>
+          <div class="text-xs text-[var(--muted-foreground)]">${backend === 'both' ? '需重编 libskia / libskiko' : '纯 ArkTS + Kotlin 即可完成'}</div>
+        </div>
+      `;
+
+      document.getElementById('plan-modules').innerHTML = modules.map(m => {
+        const tagCls = m.tag.includes('高风险') ? 'badge-err' : (m.tag === 'API 对齐' ? 'badge-info' : 'badge-warn');
+        return `
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-3 space-y-1">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-semibold text-xs text-[var(--foreground)]">${escapeHtml(m.name)}</div>
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-xs text-[var(--muted-foreground)]">${m.locMin}–${m.locMax} 行</span>
+                <span class="${tagCls} text-xs font-medium px-2 py-0.5 rounded-full">${escapeHtml(m.tag)}</span>
+              </div>
+            </div>
+            <div class="font-mono text-xs text-[var(--code-foreground)]">${escapeHtml(m.files)}</div>
+            <div class="text-xs text-[var(--muted-foreground)] leading-relaxed">${escapeHtml(m.work)}</div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('plan-verify').innerHTML = `
+        <div class="font-semibold text-[var(--foreground)]">真机验收 Checklist（HarmonyOS 真机，如 Mate 80 Pro）</div>
+        <ul class="list-disc pl-4 space-y-1 text-[var(--muted-foreground)]">
+          <li>保持字号、字重与容器宽度不变，使用接近换行边界的中英文混排文本，从原 Compose 页面切去系统主题换字体后切回：验证<strong>字形变化 + 自动重新换行</strong>。</li>
+          <li>覆盖 4 种文本写法：<code class="font-mono text-[var(--code-foreground)]">fontFamily=null</code>、<code class="font-mono text-[var(--code-foreground)]">FontFamily.Default</code>、${family === 'include_m3_sans' ? '<code class="font-mono text-[var(--code-foreground)]">FontFamily.SansSerif (M3)</code>、' : ''}<code class="font-mono text-[var(--code-foreground)]">Dialog/Popup</code> 弹窗层文本，以及自定义 <code class="font-mono text-[var(--code-foreground)]">LoadedFont</code>（应保持不被覆盖）。</li>
+          <li>验证「第三方主题字体 → 切回系统默认字体」往返切换均生效，且不残留旧缓存字体。</li>
+        </ul>
+      `;
+    }
+
+    // ---- Event Wiring ----
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activateTab(btn.getAttribute('data-tab'), true);
+      });
+    });
+
+    window.addEventListener('hashchange', () => {
+      const hash = location.hash.replace(/^#/, '');
+      if (VALID_TABS.includes(hash)) {
+        activateTab(hash, false);
+      }
+    });
+
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentFilter = btn.getAttribute('data-filter');
+        document.querySelectorAll('.filter-btn').forEach(b => {
+          const active = b === btn;
+          b.classList.toggle('tab-btn-active', active);
+          b.classList.toggle('tab-btn-idle', !active);
+        });
+        renderMatrix();
+      });
+    });
+
+    document.getElementById('sim-scenario').addEventListener('change', renderSimulator);
+    document.getElementById('sim-family').addEventListener('change', renderSimulator);
+
+    document.querySelectorAll('.ev-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentEv = btn.getAttribute('data-ev');
+        document.querySelectorAll('.ev-btn').forEach(b => {
+          const active = b === btn;
+          b.classList.toggle('tab-btn-active', active);
+          b.classList.toggle('tab-btn-idle', !active);
+        });
+        renderEvidence();
+      });
+    });
+
+    document.querySelectorAll('input[name="opt-backend"], input[name="opt-family"], #opt-api').forEach(el => {
+      el.addEventListener('change', renderPlan);
+    });
+
+    // Initial render
+    initThemeToggle();
+    const initialHash = location.hash.replace(/^#/, '');
+    if (VALID_TABS.includes(initialHash)) {
+      activateTab(initialHash, false);
+    }
+    renderMatrix();
+    renderSimulator();
+    renderEvidence();
+    renderPlan();
+  </script>
+</body>
+</html>
